@@ -1,0 +1,191 @@
+---
+title: "Problem Set 2"
+author: "Chow Yat Chi"
+date: 'Due: 27/9/2026 11:59pm'
+output:
+  html_document:
+    df_print: paged
+subtitle: ACCT 3112 Accounting Data Management and Analytics
+urlcolor: blue
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(knitr)
+library(tidyverse)
+library(babynames)
+library(kableExtra)
+## add any other packages here
+```
+
+1. How many births are represented in the data? [5 points]
+
+```{r}
+bn <- babynames
+bn |> 
+  summarize(total_births = sum(n))
+```
+
+There are 348120517 births in total.
+
+
+2. Verify that there are 97310 unique names. [5 points]
+
+```{r}
+bn |> 
+  summarize(total_names = n_distinct(name))
+```
+
+
+3. How many names in the data represent a total of one birth? Explain your answer. [5 points]
+
+```{r}
+bn |> 
+  filter(n == 1)
+```
+
+
+After filtering, there are no names in the dataset represnt only one birth. Also, as there is a rule of "Every name given to at least five babies in a year, from US Social Security card applications, 1880–2017", it's impossible to have names with only one birth.
+
+
+4. How many names in the data appear for exactly one year and for one sex? [10 points]
+
+```{r}
+bn |> 
+  count(name) |> 
+  summarize(total = n(), .by = n) |>
+  filter(n == 1)
+  
+```
+Therefore there are 20843 names that appears for exactly one year and for one sex.
+
+
+5. How many names in the data appear exactly five times (five rows). [10 points]
+
+```{r}
+bn |> 
+  count(name) |> 
+  summarize(total = n(), .by = n) |>
+  filter(n == 5)
+```
+
+Therefore there are 3696 names that appears for exactly five times.
+
+6. How many names in the data represent a total of only 5 births, independent of sex? Sort those names alphabetically and print the first and last 10. [15 points]
+
+```{r}
+bn_five <- bn |> 
+  summarize(total = sum(n), .by = name) |>
+  filter(total == 5) |>
+  arrange(name)
+
+count(bn_five)
+```
+Therefore there are 13776 names represent a total of only 5 births, independent of sex.
+
+```{r}
+names_five <- bn |>
+  filter(name %in% bn_five$name) |>
+  arrange(name) |>
+  select(name, sex, year)
+
+first_ten <- names_five |> 
+  slice_head(n = 10)
+
+last_ten <- names_five |> 
+  slice_tail(n = 10)
+
+kable(cbind(first_ten, last_ten), col.names = rep(c('Name','Sex','Year'),2), booktabs = TRUE)
+```
+
+
+7. How many names in the data appear exactly five times, for only one sex? [15 points]
+
+```{r}
+one_sex <- bn |> 
+  summarize(total = n(), sexy = n_distinct(sex), .by = name) |> 
+  filter(total == 5, sexy == 1)
+
+count(one_sex)
+```
+
+8. Of the names which appear every year for both sexes, for which names are there always more of one sex, and for which does the more popular sex vary over time (sometimes male, sometimes female)? (My suggestion for approaching this is to first create a subset of the babynames data that contains only the names that appear every year for both sexes. This will be much smaller than the full data and should be more convenient to work with). [15 points]
+
+```{r}
+number_of_years <- n_distinct(bn$year)
+every_year <- bn |> 
+  summarize(total = n(),.by = name) |> 
+  filter(total == number_of_years * 2)
+  
+  bn_every_years <- bn |> 
+    filter(name %in% every_year$name)
+  bnwide <- pivot_wider(bn_every_years,id_cols = c(name,year), names_from = sex, values_from = n) |> 
+    mutate(Higher_gender = if_else(F > M, "F", "M")) |> 
+    summarize(yearF = sum(Higher_gender == "F"), yearM = sum(Higher_gender == "M"), .by = name) |> 
+    mutate(sex_pattern = case_when(yearM == 0 ~ "Female more every year", 
+                                   yearF == 0 ~ "Male more every year", TRUE ~ "Varies over years" )) 
+  bnwide
+  
+  
+  
+
+```
+Names that female is always more than male: N/A;
+Names that male is always more than female: Francis, John, William, Lee, James, Joseph, Johnnie, Jesse;
+Names that popular sex varies: Jessie, Ollie, Marion, Jean, Sidney, Tommie, Leslie
+
+9. Streaks at number one. For each year and each sex, the most popular name is the one with the largest n. [15 points]
+
+a. Over the whole period, which names have held the top spot in the most years? Report the top three for each sex, together with the number of years. [5 points]
+
+```{r}
+mostpopular_eachyear <- bn |> 
+  summarize(total = sum(n), .by = c(name,year,sex)) |> 
+  slice_max(total, n = 1, by = c(year,sex)) |>
+  summarize(number_of_year_highest = n(), .by = c(name,sex)) |> 
+  slice_max(number_of_year_highest, n = 3, by = sex)
+
+female_top3 <- mostpopular_eachyear |> 
+  filter(sex == "F") |> 
+  select(name,number_of_year_highest) |> 
+  arrange(desc(number_of_year_highest))
+male_top3 <- mostpopular_eachyear |> 
+  filter(sex == "M") |> 
+  select(name,number_of_year_highest) |> 
+  arrange(desc(number_of_year_highest))
+
+colnames <- rep(c('name','number_of_year_highest'), times = 2)
+tbl_top3 <- bind_cols(female_top3, male_top3)
+
+kable(tbl_top3, col.names = colnames,booktabs = TRUE, linesep = "") |> 
+  kableExtra::add_header_above(c("Female" = 2, "Male" = 2))
+```
+
+
+b. Which name has the longest unbroken run at the top? Report the name, the first and last year of the run, and its length, for each sex. [10 points]
+
+```{r}
+popular <- bn |> 
+  summarize(total = sum(n), .by = c(name,year,sex)) |> 
+  slice_max(total, n = 1, by = c(year,sex), with_ties = FALSE) |> 
+  arrange(sex,name,year)
+
+consecutive <- popular |> 
+  mutate(id = year - 1:n(), .by = c(sex, name)) |>
+  summarize(start  = min(year), end = max(year), length = n(), .by = c(sex, name, id)) |> 
+  slice_max(length, n = 1, by = sex) |>
+  arrange(sex)
+
+consecutiveF <- consecutive |> 
+  filter(sex == 'F') |> 
+  select(name,start,end,length)
+consecutiveM <- consecutive |> 
+  filter(sex == 'M') |> 
+  select(name,start,end,length)
+  
+colnames2 <- rep(c('name','start','end','length'), times = 2)
+tbl_consecutive <- bind_cols(consecutiveF,consecutiveM)
+kable(tbl_consecutive, col.names = colnames2,booktabs = TRUE, linesep = "") |> 
+  kableExtra::add_header_above(c("Female" = 4, "Male" = 4))
+```
+
